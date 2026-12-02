@@ -47,7 +47,7 @@ import { showInfo, whenModalsClear } from "../utils/modalSafe";
 import { startMultiAssetsFlow } from "../api/multiAssetsFlow";
 import { logPerpsError, getPerpsErrors, formatPerpsErrors, clearPerpsErrors } from "../utils/perpsLog";
 import { withTimeout } from "../utils/async";
-import { useFocusRequest, consumeFocus, findFocusTarget, getFocusRequest, positionKey } from "../utils/positionFocus";
+import { useFocusRequest, consumeFocus, findFocusTarget, getFocusRequest, positionKey, requestFocus } from "../utils/positionFocus";
 import {
   getPerpsScreenAction,
   consumePerpsScreenAction,
@@ -336,7 +336,7 @@ const PerpsHome = () => {
 
   // ---- Tapped liquidation alert (usePerpsAlertsBridge) ----
   // Waits for a poll newer than the tap, then: level 1/2 -> Add margin sheet on that position;
-  // level 3 / liquidated -> History (positions stay underneath).
+  // level 3 / liquidated -> History (positions stay underneath); P&L milestone -> highlight the row.
   // Never opened over the PIN lock: waits until the app is unlocked.
   const appLocked = useAppLocked();
   const [alertAction, setAlertAction] = useState(() => getPerpsScreenAction());
@@ -361,6 +361,11 @@ const PerpsHome = () => {
       return;
     }
     const target = findAlertPosition(alertAction, positions);
+    if (alertAction.action === "view") {
+      // P&L milestone: highlight that position, no sheet. Closed since -> just Perps.
+      if (target) requestFocus({ kind: "position", symbol: target.symbol, side: alertAction.side, strength: "strong" });
+      return;
+    }
     if (target) whenModalsClear(() => setMarginKey(positionKey(target)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alertAction, isFocused, tradingEnabled, appLocked, accountState.updatedAt]);

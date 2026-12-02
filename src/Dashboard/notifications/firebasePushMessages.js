@@ -10,6 +10,7 @@ export const firebaseNotification = async (remoteMessage) => {
   }
 
   const isPerpsAlert = remoteMessage?.data?.type === 'perps_liquidation';
+  const isPerpsPnl = remoteMessage?.data?.type === 'perps_pnl';
   const channelId = isPerpsAlert
     ? await notifee.createChannel({
         id: 'perps_alerts',
@@ -17,6 +18,13 @@ export const firebaseNotification = async (remoteMessage) => {
         importance: AndroidImportance.HIGH,
         sound: 'default',
         vibration: true,
+      })
+    : isPerpsPnl
+    ? await notifee.createChannel({
+        id: 'perps_pnl',
+        name: 'Perps profit & loss',
+        importance: AndroidImportance.DEFAULT,
+        sound: 'default',
       })
     : await notifee.createChannel({
         id: 'default',
@@ -33,7 +41,7 @@ export const firebaseNotification = async (remoteMessage) => {
     data: remoteMessage.data,
     android: {
       channelId,
-      importance: AndroidImportance.HIGH,
+      importance: isPerpsPnl ? AndroidImportance.DEFAULT : AndroidImportance.HIGH,
       pressAction: { id: 'default' },
     },
     ios: {

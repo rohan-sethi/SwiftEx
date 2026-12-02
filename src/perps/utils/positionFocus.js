@@ -12,8 +12,10 @@ let pending = null; // { kind: 'position'|'order', symbol, orderId, strength: 's
 const listeners = new Set();
 const emit = () => listeners.forEach((fn) => fn(pending));
 
-export const requestFocus = ({ kind, symbol, orderId = null, strength = "strong" }) => {
+// side ('LONG'|'SHORT', optional): which position of the symbol, when both sides are open.
+export const requestFocus = ({ kind, symbol, orderId = null, strength = "strong", side = null }) => {
   pending = { kind, symbol, orderId: orderId !== null && orderId !== undefined ? String(orderId) : null, strength, at: Date.now() };
+  if (side === "LONG" || side === "SHORT") pending.side = side;
   emit();
 };
 export const getFocusRequest = () => (pending && Date.now() - pending.at <= REQUEST_TTL_MS ? pending : null);
@@ -40,11 +42,17 @@ export const useFocusRequest = () => {
 // Row keys used by PositionsSection (and matched by focus requests).
 export const positionKey = (p) => `${p.symbol}-${p.positionSide || "BOTH"}`;
 export const orderKey = (o) => String(o.orderId);
+const sideOfPosition = (p) => {
+  const ps = String(p.positionSide || "").toUpperCase();
+  if (ps === "LONG" || ps === "SHORT") return ps;
+  return gt(p.positionAmt, "0") ? "LONG" : "SHORT";
+};
 // The row a request points at, or null if it isn't on screen (yet).
 export const findFocusTarget = (req, positions, openOrders) => {
   if (!req) return null;
   if (req.kind === "position") {
-    const p = (positions || []).find((x) => x.symbol === req.symbol);
+    const same = (positions || []).filter((x) => x.symbol === req.symbol);
+    const p = (req.side && same.find((x) => sideOfPosition(x) === req.side)) || same[0];
     return p ? positionKey(p) : null;
   }
   const o = (openOrders || []).find((x) => (req.orderId ? String(x.orderId) === req.orderId : x.symbol === req.symbol));

@@ -16,12 +16,12 @@ import { name as appName } from './app.json';
 import messaging from '@react-native-firebase/messaging';
 import { firebaseNotification } from './src/Dashboard/notifications/firebasePushMessages';
 import notifee, { EventType } from '@notifee/react-native';
-import { notePerpsAlertOpened, isPerpsAlert } from './src/perps/alerts/notificationRoute';
-// Any Perps liquidation push (foreground or background): send the alerts server a fresh snapshot.
-// Loaded lazily so other pushes don't load the Perps code. Never throws.
+import { notePerpsAlertOpened, isPerpsPush } from './src/perps/alerts/notificationRoute';
+// Any Perps alert push (liquidation or P&L; foreground or background): send the alerts server a
+// fresh snapshot. Loaded lazily so other pushes don't load the Perps code. Never throws.
 const perpsPushSnapshot = async (remoteMessage) => {
   try {
-    if (!isPerpsAlert(remoteMessage && remoteMessage.data)) return;
+    if (!isPerpsPush(remoteMessage && remoteMessage.data)) return;
     await require('./src/perps/alerts/alertsClient').onPerpsPushReceived(remoteMessage);
   } catch (e) {
     // ignore: the server keeps its last snapshot
@@ -62,7 +62,7 @@ messaging().setBackgroundMessageHandler(async (remoteMessage) => {
 notifee.onBackgroundEvent(async ({ type, detail }) => {
   if (type === EventType.PRESS) {
     console.log('Notification:', detail.notification?.data);
-    notePerpsAlertOpened(detail.notification); // Perps liquidation alert -> open Perps
+    notePerpsAlertOpened(detail.notification); // Perps alert (liquidation / P&L) -> open Perps
   }
 });
 requestPermission();

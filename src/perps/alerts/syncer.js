@@ -22,7 +22,7 @@ export const RATE_MAX = 5;
 //   loadPrices(assets)            -> { ASSET: { price, discount } } | null
 //   post(body) / del(body)        -> { status }   (throws on network errors)
 //   saveWallet(wallet|null), loadWallet()  -> last wallet uploaded from this device
-//   getPrefs(user)                -> { enabled, muted } (master switch + muted keys, per wallet)
+//   getPrefs(user)                -> { enabled, muted, pnlOn } (master switch, muted keys, P&L switch; per wallet)
 //   saveMuted(user, keys)         -> keep only the muted keys of still-open positions
 //   log({ step, status, msg })
 //   schedule(fn, ms)              -> retry a forced upload later (after a 429 / while busy)
@@ -57,7 +57,7 @@ export const createAlertsSyncer = (deps) => {
 
   const run = async ({ reason, force, user, agent, raw }) => {
     if (!deps.enabled() || !user) return { sent: false, skipped: "disabled" };
-    const prefs = (await deps.getPrefs(user)) || { enabled: true, muted: [] };
+    const prefs = (await deps.getPrefs(user)) || { enabled: true, muted: [], pnlOn: true };
     if (!prefs.enabled) return { sent: false, skipped: "off" }; // master switch off for this wallet
     const t0 = deps.now();
     if (t0 < backoffUntil) {
@@ -92,6 +92,7 @@ export const createAlertsSyncer = (deps) => {
       multiAssets,
       prices,
       muted: prefs.muted,
+      pnlOn: prefs.pnlOn !== false, // P&L milestones: on unless switched off
     });
     // A closed position's mute is forgotten (it starts unmuted when opened again).
     if (snap.info.keepMuted.length !== (prefs.muted || []).length) await deps.saveMuted(user, snap.info.keepMuted);

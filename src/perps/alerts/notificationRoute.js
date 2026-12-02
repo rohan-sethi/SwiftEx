@@ -6,23 +6,46 @@
 // Push data from the alerts server:
 //   { type:'perps_liquidation', screen:'perps', symbol, side:'LONG'|'SHORT'|'', kind:'cross'|'isolated',
 //     level:'1'|'2'|'3', state:'warn'|'danger'|'liquidated', liqPrice }
+// Profit & loss milestones (+25/+50/+100/+200 %, -25/-50 % return on margin):
+//   { type:'perps_pnl', screen:'perps', symbol, side, kind, milestone:'0.5'|'-0.25', roe, upnl, price }
 export const PERPS_ALERT_TYPE = "perps_liquidation";
+export const PERPS_PNL_TYPE = "perps_pnl";
 
 const PENDING_TTL_MS = 10 * 60 * 1000;
 const ACTION_TTL_MS = 5 * 60 * 1000; // includes time spent on the PIN screen
 
 export const isPerpsAlert = (data) => !!data && data.type === PERPS_ALERT_TYPE;
+export const isPerpsPnlAlert = (data) => !!data && data.type === PERPS_PNL_TYPE;
+// Any push from the Perps alerts server (liquidation or P&L).
+export const isPerpsPush = (data) => isPerpsAlert(data) || isPerpsPnlAlert(data);
+
+const symbolOfData = (data) => (typeof data.symbol === "string" && data.symbol ? data.symbol : null);
+const sideOfData = (data) => (data.side === "LONG" || data.side === "SHORT" ? data.side : null);
+const kindOfData = (data) => (data.kind === "isolated" ? "isolated" : data.kind === "cross" ? "cross" : null);
 
 // Where a tapped alert leads (pure):
 //   level 1 / 2              -> 'addMargin': that position with the Add margin sheet open
 //   level 3 or 'liquidated'  -> 'review': positions + trade history, to see what happened
 //   anything else (older payloads without a level) -> 'open': Perps, highlighting the symbol
+//   P&L milestone            -> 'view': Perps, highlighting that position (no sheet)
 // -> { action, symbol, side, kind, level, state } | null
 export const perpsAlertRoute = (data) => {
+  if (isPerpsPnlAlert(data)) {
+    const m = Number(data.milestone);
+    return {
+      action: "view",
+      symbol: symbolOfData(data),
+      side: sideOfData(data),
+      kind: kindOfData(data),
+      level: null,
+      state: null,
+      milestone: data.milestone !== undefined && Number.isFinite(m) ? m : null,
+    };
+  }
   if (!isPerpsAlert(data)) return null;
-  const symbol = typeof data.symbol === "string" && data.symbol ? data.symbol : null;
-  const side = data.side === "LONG" || data.side === "SHORT" ? data.side : null;
-  const kind = data.kind === "isolated" ? "isolated" : data.kind === "cross" ? "cross" : null;
+  const symbol = symbolOfData(data);
+  const side = sideOfData(data);
+  const kind = kindOfData(data);
   const level = [1, 2, 3].includes(Number(data.level)) ? Number(data.level) : null;
   const state = typeof data.state === "string" ? data.state : null;
   let action = "open";
@@ -57,7 +80,7 @@ export const findAlertPosition = (route, positions) => {
 let pending = null; // { ...route, at }
 const listeners = new Set();
 
-// Returns true when the message was a liquidation alert (and is now pending).
+// Returns true when the message was a Perps alert (liquidation or P&L; now pending).
 export const notePerpsAlertOpened = (remoteMessage) => {
   const route = perpsAlertRoute(remoteMessage && remoteMessage.data);
   if (!route) return false;
@@ -77,7 +100,7 @@ export const onPerpsOpenRequest = (fn) => {
   return () => listeners.delete(fn);
 };
 
-// ---- bridge -> Perps screen (Add margin sheet / History) ----
+// ---- bridge -> Perps screen (Add margin sheet / History / P&L highlight) ----
 let screenAction = null; // { ...route, at }
 const actionListeners = new Set();
 
