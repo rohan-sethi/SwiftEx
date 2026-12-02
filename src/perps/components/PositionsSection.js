@@ -1,7 +1,7 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import { unrealizedPnl } from "../utils/orderMath";
-import { gt, div, isPositive, sub, toPlain } from "../utils/decimal";
+import { positionRoe } from "../utils/roe";
+import { gt, isPositive, sub, toPlain } from "../utils/decimal";
 import { formatNumber, formatPrice } from "../utils/format";
 import { getCachedMarketMeta } from "../api/asterPublic";
 import CoinLogo from "./CoinLogo";
@@ -17,13 +17,8 @@ const PositionRow = ({ p, mark, liq, theme, onClose, onAddMargin }) => {
   const isLong = gt(p.positionAmt, "0");
   const lev = Number(p.leverage) || null;
   const markPrice = mark !== undefined ? mark : p.markPrice;
-  const notional = absStr(p.notional || "0");
-  const margin = isPositive(p.isolatedWallet)
-    ? p.isolatedWallet
-    : lev && isPositive(notional)
-    ? div(notional, String(lev))
-    : null;
-  const { pnl, pct } = unrealizedPnl({ positionAmt: p.positionAmt, entryPrice: p.entryPrice, markPrice, margin });
+  // ROE exactly as Aster shows it (utils/roe.js), for cross and isolated.
+  const { pnl, pct } = positionRoe({ positionAmt: p.positionAmt, entryPrice: p.entryPrice, markPrice, leverage: p.leverage });
   const rawPnl = pnl !== null ? Number(pnl) : 0;
   const pnlNum = Math.abs(rawPnl) < 0.005 ? 0 : rawPnl; // avoid a red "-$0.00"
   const pnlColor = pnlNum > 0 ? theme.success : pnlNum < 0 ? theme.fail : theme.inactiveTx;

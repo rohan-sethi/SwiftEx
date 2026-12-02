@@ -3,9 +3,11 @@ import { AppState, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View,
 import Modal from "react-native-modal";
 import Icon from "../../icon";
 import { useModalPresence } from "../utils/modalSafe";
-import { alertsViewFrom, setPerpsAlertMuted, setPerpsAlertsEnabled } from "../alerts/alertsClient";
+import { alertsViewFrom, setPerpsAlertMuted, setPerpsAlertsEnabled, setPerpsPnlAlerts } from "../alerts/alertsClient";
 import { loadAlertPrefs, onAlertPrefsChange } from "../alerts/prefs";
 import { notificationsOn, turnOnNotifications } from "../alerts/notificationPrompt";
+
+export const PNL_SUBTITLE = "At +25%, +50%, +100%, +200% and −25%, −50% return on margin";
 
 const FOOTER =
   "You'll get an alert at 70%, 90% and 100% margin ratio (100% = liquidation). Prices are checked every few seconds. Alerts need the app opened at least once a day.";
@@ -46,6 +48,7 @@ const AlertsSheet = ({ visible, onClose, theme, user, raw }) => {
 
   const view = useMemo(() => alertsViewFrom(raw), [raw]);
   const enabled = prefs ? prefs.enabled : true;
+  const pnlOn = prefs ? prefs.pnlOn !== false : true;
   const muted = new Set(prefs ? prefs.muted : []);
   const rows = [
     ...(view.cross
@@ -99,6 +102,19 @@ const AlertsSheet = ({ visible, onClose, theme, user, raw }) => {
               value={enabled}
               disabled={!prefs || busy || !user}
               onValueChange={(v) => run(() => setPerpsAlertsEnabled(user, v))}
+              trackColor={{ true: theme.buttonColor }}
+            />
+          </View>
+          <View style={[styles.row, styles.divider, { borderTopColor: theme.smallCardBorderColor, opacity: enabled ? 1 : 0.5 }]}>
+            <View style={styles.rowText}>
+              <Text style={[styles.rowTitle, { color: theme.headingTx }]}>Profit & loss alerts</Text>
+              <Text style={[styles.rowSub, { color: theme.inactiveTx }]}>{PNL_SUBTITLE}</Text>
+            </View>
+            <Switch
+              accessibilityLabel="Profit and loss alerts"
+              value={pnlOn}
+              disabled={!enabled || !prefs || busy || !user}
+              onValueChange={(v) => run(() => setPerpsPnlAlerts(user, v))}
               trackColor={{ true: theme.buttonColor }}
             />
           </View>

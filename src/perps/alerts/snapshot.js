@@ -24,6 +24,15 @@ const nonZero = (v) => isValid(v) && !toUnits(v).isZero();
 const str = (v) => toPlain(String(v));
 const absOf = (v) => (gt(v, "0") ? str(v) : sub("0", v));
 const sideKey = (p) => `${p.symbol}|${p.positionSide || "BOTH"}`;
+// "20" / 20 -> "20"; anything that isn't a whole number 1..2000 -> null.
+export const MAX_LEVERAGE = 2000;
+export const leverageOf = (v) => {
+  if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
+  const s = String(v).trim();
+  if (!/^\d+(\.0+)?$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_LEVERAGE ? String(n) : null;
+};
 
 export const CROSS_KEY = "cross";
 // Alert switch key of one position: 'cross' for every cross position, 'iso:SYMBOL:LONG|SHORT'
@@ -107,6 +116,9 @@ const mapPositions = (account, positionRisk) => {
         const w = isValid(p.isolatedWallet) ? p.isolatedWallet : acc && isValid(acc.isolatedWallet) ? acc.isolatedWallet : "0";
         row.isolatedWallet = str(w);
       }
+      // Leverage (positionRisk), for the server's P&L milestones. Missing / invalid: left out.
+      const lev = leverageOf(p.leverage);
+      if (lev) row.leverage = lev;
       return { row, key: muteKeyOf(row, p.positionSide), notional: mul(absOf(p.positionAmt), row.markPrice) };
     })
     .sort((a, b) => (gt(a.notional, b.notional) ? -1 : gt(b.notional, a.notional) ? 1 : 0));
@@ -124,19 +136,23 @@ const mapPositions = (account, positionRisk) => {
 //   account.muted  = saved ∩ positions sent (max 11), always present (may be empty)
 //   info.keepMuted = saved ∩ all open positions -> what should stay saved (a closed position's
 //                    key is dropped, so it starts unmuted when opened again)
-// -> { account: { assets, positions, muted }, info: { skippedAssets, droppedPositions, missingMaint, keepMuted, openKeys } }
-export const buildSnapshot = ({ account, positionRisk, multiAssets = null, prices = null, muted = [] } = {}) => {
+// pnlOn: the wallet's "Profit & loss alerts" switch -> account.pnl = { on } (left out when not a
+// boolean, e.g. for the display-only callers).
+// -> { account: { assets, positions, muted, pnl? }, info: { skippedAssets, droppedPositions, missingMaint, keepMuted, openKeys } }
+export const buildSnapshot = ({ account, positionRisk, multiAssets = null, prices = null, muted = [], pnlOn } = {}) => {
   const a = mapAssets(account, multiAssets, prices);
   const p = mapPositions(account, positionRisk);
   const saved = [...new Set(Array.isArray(muted) ? muted.filter((k) => typeof k === "string") : [])];
   const open = new Set(p.openKeys);
   const sent = new Set(p.sentKeys);
+  const acct = {
+    assets: a.assets,
+    positions: p.positions,
+    muted: saved.filter((k) => sent.has(k)).slice(0, MAX_MUTED),
+  };
+  if (typeof pnlOn === "boolean") acct.pnl = { on: pnlOn };
   return {
-    account: {
-      assets: a.assets,
-      positions: p.positions,
-      muted: saved.filter((k) => sent.has(k)).slice(0, MAX_MUTED),
-    },
+    account: acct,
     info: {
       skippedAssets: a.skipped,
       droppedPositions: p.dropped,
@@ -187,8 +203,9 @@ export const snapshotSignature = (wallet, account) =>
   JSON.stringify([
     String(wallet || "").toLowerCase(),
     account.assets.map((x) => [x.asset, x.crossWalletBalance]),
-    account.positions.map((x) => [x.symbol, x.positionAmt, x.entryPrice, x.marginType, x.isolatedWallet || ""]),
+    account.positions.map((x) => [x.symbol, x.positionAmt, x.entryPrice, x.marginType, x.isolatedWallet || "", x.leverage || ""]),
     account.muted || [],
+    account.pnl ? account.pnl.on : null,
   ]);
 
 // Non-stable assets with a balance (they need a USD price from assetIndex).

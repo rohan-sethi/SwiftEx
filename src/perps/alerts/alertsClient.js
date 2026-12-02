@@ -15,12 +15,13 @@ import { getUsableAgent } from "../hooks/usePerpsAgent";
 import { logPerpsError } from "../utils/perpsLog";
 import { createAlertsSyncer, createForceDebouncer } from "./syncer";
 import { buildSnapshot, marginRatios } from "./snapshot";
-import { loadAlertPrefs, saveAlertsEnabled, saveMutedKeys } from "./prefs";
-import { isPerpsAlert } from "./notificationRoute";
+import { loadAlertPrefs, saveAlertsEnabled, saveMutedKeys, savePnlAlertsOn } from "./prefs";
+import { isPerpsPush } from "./notificationRoute";
 
 export { buildSnapshot };
 
 export const PERPS_ALERTS_CHANNEL = "perps_alerts";
+export const PERPS_PNL_CHANNEL = "perps_pnl";
 export { PERPS_ALERT_TYPE } from "./notificationRoute";
 const TIMEOUT_MS = 10000;
 const WALLET_KEY = "perpsAlerts:lastWallet";
@@ -127,10 +128,33 @@ const syncer = createAlertsSyncer({
   schedule: (fn, ms) => setTimeout(fn, ms),
 });
 
-// Android channel for liquidation alerts (high importance). notifee's createChannel is idempotent.
+// Android channels: liquidation alerts (high importance) and profit & loss milestones (default
+// importance, sound on). They must exist before a background push names them. notifee's
+// createChannel is idempotent.
+export const perpsPnlChannelSpec = () => ({
+  id: PERPS_PNL_CHANNEL,
+  name: "Perps profit & loss",
+  importance: AndroidImportance.DEFAULT,
+  sound: "default",
+});
 let channelReady = null;
+let pnlChannelReady = null;
+export const ensurePerpsPnlChannel = () => {
+  if (Platform.OS !== "android") return Promise.resolve(null);
+  if (!pnlChannelReady) {
+    pnlChannelReady = Promise.resolve()
+      .then(() => notifee.createChannel(perpsPnlChannelSpec()))
+      .catch((e) => {
+        pnlChannelReady = null;
+        logPerpsError({ step: "alerts:channel:pnl", msg: e && e.message });
+        return null;
+      });
+  }
+  return pnlChannelReady;
+};
 export const ensurePerpsAlertsChannel = () => {
   if (Platform.OS !== "android") return Promise.resolve(null);
+  ensurePerpsPnlChannel();
   if (!channelReady) {
     channelReady = notifee
       .createChannel({
@@ -209,6 +233,19 @@ export const setPerpsAlertsEnabled = async (user, enabled) => {
   }
 };
 
+// "Profit & loss alerts" switch (per wallet). Saved, then uploaded at once (account.pnl.on); the
+// server stops / starts the milestone pushes. Liquidation alerts are not affected.
+export const setPerpsPnlAlerts = async (user, on) => {
+  try {
+    await savePnlAlertsOn(user, on);
+    if (on) ensurePerpsPnlChannel();
+    return await syncPerpsAlerts({ reason: on ? "pnl-on" : "pnl-off", force: true, user });
+  } catch (e) {
+    logPerpsError({ step: "alerts:pnl", msg: e && e.message });
+    return null;
+  }
+};
+
 // One switch in the list ('cross' / 'iso:SYMBOL:LONG|SHORT'). Uploads at once.
 export const setPerpsAlertMuted = async (user, key, muted) => {
   try {
@@ -265,11 +302,11 @@ export const syncLastWalletSnapshot = async (reason) => {
   }
 };
 
-// Any Perps alert push (foreground or background): the server's view may be stale, so send the
-// truth at once. Other pushes are ignored. Never throws.
+// Any Perps alert push (liquidation or P&L, foreground or background): the server's view may be
+// stale, so send the truth at once. Other pushes are ignored. Never throws.
 export const onPerpsPushReceived = (remoteMessage) => {
   try {
-    if (!isPerpsAlert(remoteMessage && remoteMessage.data)) return null;
+    if (!isPerpsPush(remoteMessage && remoteMessage.data)) return null;
     return syncLastWalletSnapshot("push");
   } catch (e) {
     return null;

@@ -2,9 +2,9 @@
 // and briefly highlight the new position / open order. One pending request at a time, in memory.
 // Plus pure text helpers for the success message, the market "Your position" bar and the banner.
 import { useEffect, useState } from "react";
-import { gt, sub, toPlain, isPositive, div } from "./decimal";
+import { gt, sub, toPlain, isPositive } from "./decimal";
 import { formatNumber, formatPrice } from "./format";
-import { unrealizedPnl } from "./orderMath";
+import { positionRoe } from "./roe";
 
 const REQUEST_TTL_MS = 20000; // a request nobody could satisfy (row never appeared) expires
 
@@ -12,8 +12,10 @@ let pending = null; // { kind: 'position'|'order', symbol, orderId, strength: 's
 const listeners = new Set();
 const emit = () => listeners.forEach((fn) => fn(pending));
 
-export const requestFocus = ({ kind, symbol, orderId = null, strength = "strong" }) => {
+// side ('LONG'|'SHORT', optional): which position of the symbol, when both sides are open.
+export const requestFocus = ({ kind, symbol, orderId = null, strength = "strong", side = null }) => {
   pending = { kind, symbol, orderId: orderId !== null && orderId !== undefined ? String(orderId) : null, strength, at: Date.now() };
+  if (side === "LONG" || side === "SHORT") pending.side = side;
   emit();
 };
 export const getFocusRequest = () => (pending && Date.now() - pending.at <= REQUEST_TTL_MS ? pending : null);
@@ -40,11 +42,17 @@ export const useFocusRequest = () => {
 // Row keys used by PositionsSection (and matched by focus requests).
 export const positionKey = (p) => `${p.symbol}-${p.positionSide || "BOTH"}`;
 export const orderKey = (o) => String(o.orderId);
+const sideOfPosition = (p) => {
+  const ps = String(p.positionSide || "").toUpperCase();
+  if (ps === "LONG" || ps === "SHORT") return ps;
+  return gt(p.positionAmt, "0") ? "LONG" : "SHORT";
+};
 // The row a request points at, or null if it isn't on screen (yet).
 export const findFocusTarget = (req, positions, openOrders) => {
   if (!req) return null;
   if (req.kind === "position") {
-    const p = (positions || []).find((x) => x.symbol === req.symbol);
+    const same = (positions || []).filter((x) => x.symbol === req.symbol);
+    const p = (req.side && same.find((x) => sideOfPosition(x) === req.side)) || same[0];
     return p ? positionKey(p) : null;
   }
   const o = (openOrders || []).find((x) => (req.orderId ? String(x.orderId) === req.orderId : x.symbol === req.symbol));
@@ -68,11 +76,9 @@ export const positionSummary = (p, baseAsset, tickSize) => {
 // "Long 0.001 BTC · +$1.20 (+3.4%)" for the market screen bar. mark = live mark price (optional).
 export const positionBarText = (p, baseAsset, mark) => {
   const long = gt(p.positionAmt, "0");
-  const lev = Number(p.leverage) || null;
-  const notional = abs(p.notional || "0");
-  const margin = isPositive(p.isolatedWallet) ? p.isolatedWallet : lev && isPositive(notional) ? div(notional, String(lev)) : null;
   const markPrice = mark !== undefined && mark !== null ? mark : p.markPrice;
-  const { pnl, pct } = unrealizedPnl({ positionAmt: p.positionAmt, entryPrice: p.entryPrice, markPrice, margin });
+  // ROE exactly as Aster shows it (utils/roe.js).
+  const { pnl, pct } = positionRoe({ positionAmt: p.positionAmt, entryPrice: p.entryPrice, markPrice, leverage: p.leverage });
   const side = `${long ? "Long" : "Short"} ${abs(p.positionAmt)} ${baseAsset}`;
   if (pnl === null) return { side, pnl: null, sign: 0 };
   const n = Number(pnl);

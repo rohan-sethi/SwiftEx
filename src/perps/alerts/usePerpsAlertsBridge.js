@@ -59,8 +59,9 @@ export const usePerpsAlertsBridge = ({ navigation, perpsVisible }) => {
       if (!p) return;
       navigation.navigate("HomeScreen", { screen: "Perps" });
       // Same highlight as the order sheet's "View position" (expires if the row never appears).
-      if (p.symbol && p.action !== "review") requestFocus({ kind: "position", symbol: p.symbol, strength: "strong" });
-      requestPerpsScreenAction(p); // Add margin sheet / History, run by the Perps screen
+      // P&L taps ('view') are highlighted by the Perps screen itself, after the PIN unlock.
+      if (p.symbol && p.action !== "review" && p.action !== "view") requestFocus({ kind: "position", symbol: p.symbol, strength: "strong" });
+      requestPerpsScreenAction(p); // Add margin sheet / History / P&L highlight, run by the Perps screen
       if (userRef.current) syncPerpsAlerts({ reason: "push", force: true, user: userRef.current });
     };
     open(); // a tap recorded before the tabs were ready (cold start)
