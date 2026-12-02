@@ -2,9 +2,9 @@
 // and briefly highlight the new position / open order. One pending request at a time, in memory.
 // Plus pure text helpers for the success message, the market "Your position" bar and the banner.
 import { useEffect, useState } from "react";
-import { gt, sub, toPlain, isPositive, div } from "./decimal";
+import { gt, sub, toPlain, isPositive } from "./decimal";
 import { formatNumber, formatPrice } from "./format";
-import { unrealizedPnl } from "./orderMath";
+import { positionRoe } from "./roe";
 
 const REQUEST_TTL_MS = 20000; // a request nobody could satisfy (row never appeared) expires
 
@@ -76,11 +76,9 @@ export const positionSummary = (p, baseAsset, tickSize) => {
 // "Long 0.001 BTC · +$1.20 (+3.4%)" for the market screen bar. mark = live mark price (optional).
 export const positionBarText = (p, baseAsset, mark) => {
   const long = gt(p.positionAmt, "0");
-  const lev = Number(p.leverage) || null;
-  const notional = abs(p.notional || "0");
-  const margin = isPositive(p.isolatedWallet) ? p.isolatedWallet : lev && isPositive(notional) ? div(notional, String(lev)) : null;
   const markPrice = mark !== undefined && mark !== null ? mark : p.markPrice;
-  const { pnl, pct } = unrealizedPnl({ positionAmt: p.positionAmt, entryPrice: p.entryPrice, markPrice, margin });
+  // ROE exactly as Aster shows it (utils/roe.js).
+  const { pnl, pct } = positionRoe({ positionAmt: p.positionAmt, entryPrice: p.entryPrice, markPrice, leverage: p.leverage });
   const side = `${long ? "Long" : "Short"} ${abs(p.positionAmt)} ${baseAsset}`;
   if (pnl === null) return { side, pnl: null, sign: 0 };
   const n = Number(pnl);

@@ -25,9 +25,9 @@ test("short position, no liq. price known", () => {
 });
 
 test("market bar: side, size, live PnL and ROE", () => {
-  const t = F.positionBarText(BTC_LONG, "BTC", 70000); // +1.2 on 0.001 BTC; margin 68.9/20
+  const t = F.positionBarText(BTC_LONG, "BTC", 70000); // +1.2 on 0.001 BTC; margin 0.001 x 70000 x 0.05 (Aster ROE)
   expect(t.side).toBe("Long 0.001 BTC");
-  expect(t.pnl).toBe("+$1.20 (+34.8%)");
+  expect(t.pnl).toBe("+$1.20 (+34.3%)");
   expect(t.sign).toBe(1);
   const loss = F.positionBarText(BTC_LONG, "BTC", 68000);
   expect(loss.pnl).toMatch(/^-\$0\.80 \(-/);
